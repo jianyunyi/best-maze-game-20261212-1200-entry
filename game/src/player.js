@@ -6,7 +6,7 @@ export function isBlocked(maze, x, y) {
   return maze.gates.some(gate => !gate.open && gate.x === x && gate.y === y);
 }
 
-export function canStand(maze, x, y, radius = .19) {
+export function canStand(maze, x, y, radius = .24) {
   for (let ty = Math.floor(y - radius); ty <= Math.floor(y + radius); ty++) {
     for (let tx = Math.floor(x - radius); tx <= Math.floor(x + radius); tx++) {
       if (!isBlocked(maze, tx, ty)) continue;
@@ -15,17 +15,37 @@ export function canStand(maze, x, y, radius = .19) {
       if ((x - nx) ** 2 + (y - ny) ** 2 < radius ** 2) return false;
     }
   }
+  if (maze.walls) {
+    // Circle against short shared wall segments, including their rounded corners.
+    const near = (ax, ay, bx, by) => {
+      const dx = bx - ax, dy = by - ay;
+      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)));
+      return (x - ax - t * dx) ** 2 + (y - ay - t * dy) ** 2 < radius ** 2;
+    };
+    for (let ty = Math.max(0, Math.floor(y - radius)); ty <= Math.min(maze.height - 1, Math.floor(y + radius)); ty++) {
+      for (let tx = Math.max(0, Math.floor(x - radius)); tx <= Math.min(maze.width - 1, Math.floor(x + radius)); tx++) {
+        const walls = maze.walls[ty * maze.width + tx];
+        if ((walls & 1) && near(tx, ty, tx + 1, ty)) return false;
+        if ((walls & 2) && near(tx + 1, ty, tx + 1, ty + 1)) return false;
+        if ((walls & 4) && near(tx, ty + 1, tx + 1, ty + 1)) return false;
+        if ((walls & 8) && near(tx, ty, tx, ty + 1)) return false;
+      }
+    }
+  }
   return true;
 }
 
 export function revealAroundPlayer(run) {
   const { maze, player } = run;
-  const radius = run.flareTime > 0 ? 7.5 : 2.6 + run.oil / 55;
+  const cell = Math.min(864 / maze.width, 648 / maze.height);
+  const radius = run.config.lightRadius / cell;
+  const flare = run.flareTime > 0 ? (run.flarePosition ?? player) : null;
   run.visible.fill(0);
-  for (let y = Math.max(0, Math.floor(player.y - radius)); y < Math.min(maze.height, player.y + radius); y++) {
-    for (let x = Math.max(0, Math.floor(player.x - radius)); x < Math.min(maze.width, player.x + radius); x++) {
+  for (let y = 0; y < maze.height; y++) {
+    for (let x = 0; x < maze.width; x++) {
       const distance = Math.hypot(x + .5 - player.x, y + .5 - player.y);
-      if (distance < radius && (run.flareTime > 0 || lineOfSight(maze, player, { x: x + .5, y: y + .5 }))) {
+      const flareLit = flare && Math.hypot(x + .5 - flare.x, y + .5 - flare.y) < 90 / cell;
+      if (flareLit || (distance < radius && lineOfSight(maze, player, { x: x + .5, y: y + .5 }))) {
         run.explored[y * maze.width + x] = 1;
         run.visible[y * maze.width + x] = 1;
       }
@@ -52,6 +72,7 @@ export function updatePlayer(run, input, dt, emit) {
   player.vx += (dx * speed - player.vx) * response;
   player.vy += (dy * speed - player.vy) * response;
   if (Math.abs(player.vx) > .1) player.facing = Math.sign(player.vx);
+  if (length) { player.facingX = dx; player.facingY = dy; }
   player.stamina = Math.max(0, Math.min(100, player.stamina + dt * (dash ? -42 : 25)));
   player.dashing = dash;
   player.invulnerable = Math.max(0, player.invulnerable - dt);
@@ -81,10 +102,12 @@ export function updatePlayer(run, input, dt, emit) {
   const last = run.thread.at(-1);
   if (!last || Math.hypot(last.x - player.x, last.y - player.y) > .2) {
     run.thread.push({ x: player.x, y: player.y });
-    if (run.thread.length > 150) run.thread.shift();
+    if (run.thread.length > 6000) run.thread.shift();
   }
-  if (input.pressed.has('q') && run.flares > 0) {
+  if ((input.pressed.has('q') || input.pressed.has('f')) && run.flares > 0) {
     run.flares--; run.flareTime = 5;
+    run.flarePosition = { x: player.x, y: player.y };
+    run.flareUsed++;
     emit('flare', player.x, player.y, 'LIGHT THE WAY');
   }
   if (input.pressed.has('e') && run.chalk > 0) {

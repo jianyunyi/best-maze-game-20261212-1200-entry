@@ -3,20 +3,20 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
-  <meta name="theme-color" content="#0b1626">
+  <meta name="theme-color" content="#0B1210">
   <meta name="description" content="Carry a little light into a city that forgot the sun. An original five-depth maze adventure.">
   <title>LANTERNFALL — A little light goes a long way</title>
   <link rel="icon" href="data:,">
   <style>
     * { box-sizing: border-box; }
-    html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #07101a; }
+    html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #0B1210; }
     body { display: flex; align-items: center; justify-content: center; }
     canvas { display: block; width: min(100vw,177.7778vh); height: min(100vh,56.25vw); outline: none; touch-action: none; }
     #access { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   </style>
 </head>
 <body>
-  <canvas id="game" width="1280" height="720" tabindex="0" aria-label="Lanternfall maze adventure. Move with WASD or arrows; click corridors to walk. Q flare, E chalk, Shift dash, H help."></canvas>
+  <canvas id="game" width="1280" height="720" tabindex="0" aria-label="Lanternfall maze adventure. Move with WASD or arrows; click corridors to walk. F or Q flare, E chalk, Shift dash, H help."></canvas>
   <p id="access" aria-live="polite">LANTERNFALL. Five depths. One little light. Press Enter to begin.</p>
   <script type="module" src="./src/main.js"></script>
 </body>

@@ -1,7 +1,7 @@
 // Turns keyboard and pointer events into frame-sized movement and action intents.
 export function createInput(canvas, onGesture) {
   const input = { down: new Set(), pressed: new Set(), mouse: { x: -1, y: -1 }, click: null, cancelPath: false };
-  const gameKeys = new Set(['arrowup','arrowdown','arrowleft','arrowright','w','a','s','d','q','e','t','p','escape','r','m','h','enter','shift',' ']);
+  const gameKeys = new Set(['arrowup','arrowdown','arrowleft','arrowright','w','a','s','d','q','f','e','t','p','escape','r','m','h','enter','shift',' ']);
   window.addEventListener('keydown', event => {
     const key = event.key.toLowerCase();
     if (gameKeys.has(key)) event.preventDefault();

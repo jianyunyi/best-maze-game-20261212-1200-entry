@@ -1,11 +1,18 @@
 // Breadth-first routes and grid visibility share the same gate-aware walkability.
-export const CARDINALS = [{ x: 1, y: 0 }, { x: 0, y: 1 }, { x: -1, y: 0 }, { x: 0, y: -1 }];
+export const CARDINALS = [{ x: 1, y: 0, wall: 2, opposite: 8 }, { x: 0, y: 1, wall: 4, opposite: 1 }, { x: -1, y: 0, wall: 8, opposite: 2 }, { x: 0, y: -1, wall: 1, opposite: 4 }];
 export function isWalkable(maze, x, y, options = {}) {
   x = Math.floor(x); y = Math.floor(y);
   if (x < 0 || y < 0 || x >= maze.width || y >= maze.height || !maze.grid[y * maze.width + x]) return false;
   if (options.ignoreGates) return true;
   const gate = maze.gates?.find(g => g.x === x && g.y === y && !g.open);
   return !gate || !!options.keys?.has(gate.keyId);
+}
+// Both sides agree on every shared edge. Legacy tile fixtures remain useful in tests.
+export function canTraverse(maze, x, y, nx, ny, options = {}) {
+  if (!isWalkable(maze, x, y, options) || !isWalkable(maze, nx, ny, options)) return false;
+  const direction = CARDINALS.find(d => x + d.x === nx && y + d.y === ny);
+  if (!direction) return false;
+  return !maze.walls || (!(maze.walls[y * maze.width + x] & direction.wall) && !(maze.walls[ny * maze.width + nx] & direction.opposite));
 }
 function search(maze, start, options) {
   const length = maze.width * maze.height;
@@ -22,7 +29,7 @@ function search(maze, start, options) {
     const index = queue[head++], x = index % maze.width, y = Math.floor(index / maze.width);
     for (const d of CARDINALS) {
       const nx = x + d.x, ny = y + d.y, next = ny * maze.width + nx;
-      if (isWalkable(maze, nx, ny, options) && distances[next] < 0) {
+      if (canTraverse(maze, x, y, nx, ny, options) && distances[next] < 0) {
         distances[next] = distances[index] + 1;
         parents[next] = index;
         queue[tail++] = next;
@@ -49,10 +56,16 @@ export function lineOfSight(maze, start, end, radius = Infinity) {
   const dx = end.x - start.x, dy = end.y - start.y;
   const distance = Math.hypot(dx, dy);
   if (distance > radius) return false;
-  const samples = Math.max(1, Math.ceil(distance * 8));
+  const samples = Math.max(1, Math.ceil(distance * 24));
+  let previousX = Math.floor(start.x), previousY = Math.floor(start.y);
   for (let i = 0; i <= samples; i++) {
     const t = i / samples;
-    if (!isWalkable(maze, start.x + dx * t, start.y + dy * t)) return false;
+    const x = Math.floor(start.x + dx * t), y = Math.floor(start.y + dy * t);
+    if (!isWalkable(maze, x, y)) return false;
+    if (x !== previousX && y !== previousY) {
+      if (!canTraverse(maze, previousX, previousY, x, previousY) || !canTraverse(maze, previousX, previousY, previousX, y) || !canTraverse(maze, x, previousY, x, y) || !canTraverse(maze, previousX, y, x, y)) return false;
+    } else if ((x !== previousX || y !== previousY) && !canTraverse(maze, previousX, previousY, x, y)) return false;
+    previousX = x; previousY = y;
   }
   return true;
 }

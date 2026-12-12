@@ -1,27 +1,33 @@
 // Carve seeded labyrinths, preserve gate cut-points, and reward side passages.
 import { DEPTHS } from './config.js';
 import { createRng, shuffle } from './rng.js';
-import { CARDINALS, bfsPath, distanceField, isWalkable } from './pathfinding.js';
+import { CARDINALS, bfsPath, distanceField, canTraverse } from './pathfinding.js';
 
 function tileId(maze, p) { return p.y * maze.width + p.x; }
 function degree(maze, p) {
-  return CARDINALS.reduce((n, d) => n + Number(isWalkable(maze, p.x + d.x, p.y + d.y, { ignoreGates: true })), 0);
+  return CARDINALS.reduce((n, d) => n + Number(canTraverse(maze, p.x, p.y, p.x + d.x, p.y + d.y, { ignoreGates: true })), 0);
+}
+function openEdge(maze, x, y, d) {
+  maze.walls[y * maze.width + x] &= ~d.wall;
+  maze.walls[(y + d.y) * maze.width + x + d.x] &= ~d.opposite;
 }
 function carveBacktracker(config, random) {
-  const maze = { width: config.width, height: config.height, grid: new Uint8Array(config.width * config.height), entrance: { x: 1, y: 1 }, gates: [], items: [], wisps: [] };
+  const length = config.width * config.height;
+  const maze = { width: config.width, height: config.height, grid: new Uint8Array(length).fill(1), walls: new Uint8Array(length).fill(15), entrance: { x: 1, y: config.height - 2 }, gates: [], items: [], wisps: [] };
+  const visited = new Uint8Array(length);
   const stack = [maze.entrance];
-  maze.grid[tileId(maze, maze.entrance)] = 1;
+  visited[tileId(maze, maze.entrance)] = 1;
   while (stack.length) {
     const current = stack[stack.length - 1];
     const choices = shuffle(CARDINALS, random).filter(d => {
-      const x = current.x + d.x * 2, y = current.y + d.y * 2;
-      return x > 0 && y > 0 && x < maze.width - 1 && y < maze.height - 1 && !maze.grid[y * maze.width + x];
+      const x = current.x + d.x, y = current.y + d.y;
+      return x >= 0 && y >= 0 && x < maze.width && y < maze.height && !visited[y * maze.width + x];
     });
     if (!choices.length) { stack.pop(); continue; }
     const d = choices[0];
-    const next = { x: current.x + d.x * 2, y: current.y + d.y * 2 };
-    maze.grid[(current.y + d.y) * maze.width + current.x + d.x] = 1;
-    maze.grid[tileId(maze, next)] = 1;
+    const next = { x: current.x + d.x, y: current.y + d.y };
+    openEdge(maze, current.x, current.y, d);
+    visited[tileId(maze, next)] = 1;
     stack.push(next);
   }
   const distances = distanceField(maze, maze.entrance);
@@ -41,13 +47,15 @@ function installSeals(maze, count) {
     const target = Math.floor(path.length * fraction);
     const choices = [];
     for (let i = previous + 2; i < path.length - (count - keyId) * 3; i++) {
-      if ((path[i].x + path[i].y) % 2 !== 1) continue;
+      if (degree(maze, path[i]) !== 2) continue;
       choices.push(i);
     }
     choices.sort((a, b) => Math.abs(a - target) - Math.abs(b - target));
     let installed = false;
     for (const index of choices) {
-      const gate = { ...path[index], keyId, open: false };
+      const gateCell = path[index];
+      const horizontal = !(maze.walls[tileId(maze, gateCell)] & 2) && !(maze.walls[tileId(maze, gateCell)] & 8);
+      const gate = { ...gateCell, keyId, open: false, orientation: horizontal ? 'vertical' : 'horizontal' };
       maze.gates.push(gate);
       const distances = distanceField(maze, maze.entrance, { keys: new Set(Array.from({ length: keyId }, (_, n) => n)) });
       const previousRegion = keyId > 0
@@ -85,19 +93,28 @@ function braidWithinSeals(maze, amount, random) {
       const current = queue[head], x = current % maze.width, y = Math.floor(current / maze.width);
       for (const d of CARDINALS) {
         const nx = x + d.x, ny = y + d.y, next = ny * maze.width + nx;
-        if (nx < 0 || ny < 0 || nx >= maze.width || ny >= maze.height || !maze.grid[next] || gateIds.has(next) || regions[next] >= 0) continue;
+        if (nx < 0 || ny < 0 || nx >= maze.width || ny >= maze.height || !canTraverse(maze, x, y, nx, ny, { ignoreGates: true }) || gateIds.has(next) || regions[next] >= 0) continue;
         regions[next] = region; queue.push(next);
       }
     }
     region++;
   }
-  for (let y = 1; y < maze.height - 1; y++) for (let x = 1; x < maze.width - 1; x++) {
-    const index = y * maze.width + x;
-    if (maze.grid[index] || (x + y) % 2 !== 1 || random() > amount) continue;
-    const a = x % 2 === 0 ? index - 1 : index - maze.width;
-    const b = x % 2 === 0 ? index + 1 : index + maze.width;
-    if (regions[a] >= 0 && regions[a] === regions[b]) { maze.grid[index] = 1; regions[index] = regions[a]; }
+  const candidates = [];
+  for (let y = 0; y < maze.height; y++) for (let x = 0; x < maze.width; x++) for (const d of CARDINALS.slice(0, 2)) {
+    const nx = x + d.x, ny = y + d.y, a = y * maze.width + x, b = ny * maze.width + nx;
+    if (nx >= maze.width || ny >= maze.height || !(maze.walls[a] & d.wall) || gateIds.has(a) || gateIds.has(b)) continue;
+    if (regions[a] >= 0 && regions[a] === regions[b]) candidates.push({ x, y, d });
   }
+  let deadEnds = Array.from(maze.grid, (_, i) => degree(maze, { x: i % maze.width, y: Math.floor(i / maze.width) })).filter(n => n === 1).length;
+  const targetLoops = Math.max(6, Math.round(candidates.length * amount));
+  let loops = 0;
+  for (const { x, y, d } of shuffle(candidates, random)) {
+    const lostEnds = Number(degree(maze, { x, y }) === 1) + Number(degree(maze, { x: x + d.x, y: y + d.y }) === 1);
+    if (deadEnds - lostEnds < 14) continue;
+    openEdge(maze, x, y, d); deadEnds -= lostEnds;
+    if (++loops >= targetLoops) break;
+  }
+  maze.loops = loops; maze.deadEnds = deadEnds;
 }
 
 function placeSupplies(maze, config, random) {
@@ -151,7 +168,7 @@ export function generateMaze(depthOrConfig = 0, seed = 1200) {
     if (!installSeals(maze, config.keys)) continue;
     braidWithinSeals(maze, config.braid, random);
     placeSupplies(maze, config, random);
-    if (validateMaze(maze)) return maze;
+    if (maze.loops >= 6 && maze.deadEnds >= 14 && validateMaze(maze)) return maze;
   }
   throw new Error(`Could not build a valid maze for seed ${seed}`);
 }

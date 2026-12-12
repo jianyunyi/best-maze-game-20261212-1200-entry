@@ -4,7 +4,7 @@ import { mulberry32 } from './rng.js';
 export function createEffects(seed = 1) {
   const random = mulberry32(seed);
   return function burst(run, type, x, y, text) {
-    const color = ({ shard:'#ffc36b',key:'#ffdf85',oil:'#98d5b7',gate:'#d9ac61',chalk:'#d3ebe0',flare:'#ffcd85',hit:'#a0d8ff',victory:'#ffd27a' })[type] ?? '#ffbc60';
+    const color = ({ shard:'#FFB84D',key:'#E8C84D',oil:'#8FB3A4',gate:'#E8C84D',chalk:'#EDE6D6',flare:'#FFF3D6',hit:'#FF7A5C',victory:'#FFD98A' })[type] ?? '#FFB84D';
     const count = type === 'step' ? 0 : type === 'victory' ? 100 : type === 'flare' ? 38 : 17;
     for (let i = 0; i < count; i++) {
       const angle = random() * Math.PI * 2, speed = .2 + random() * (type === 'flare' ? 3 : 1.5);

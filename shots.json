@@ -1,6 +1,6 @@
 [
-  {"name":"1-cover.jpg","query":"?shot=cover&seed=1937"},
-  {"name":"2-depths.jpg","query":"?shot=depths&seed=1937"},
-  {"name":"3-dark.jpg","query":"?shot=dark&seed=1937"},
-  {"name":"4-victory.jpg","query":"?shot=victory&seed=1937"}
+  {"name":"1-cover.jpg","query":"?shot=cover&seed=1937","scene":"Depth III · 62% explored · directional lantern and exit beacon"},
+  {"name":"2-depths.jpg","query":"?shot=depths&seed=1937","scene":"Five depths · increasing maze sizes · bests, stars and seals"},
+  {"name":"3-dark.jpg","query":"?shot=dark&seed=1937","scene":"Depth V · 41% explored · planted flare and stolen time"},
+  {"name":"4-victory.jpg","query":"?shot=victory&seed=1937","scene":"Cleared final maze · full thread journey · rank A and aligned totals"}
 ]

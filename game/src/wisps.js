@@ -6,9 +6,16 @@ export function updateWisps(run, dt, emit) {
   const { maze, player } = run;
   for (let i = 0; i < maze.wisps.length; i++) {
     const wisp = maze.wisps[i];
+    wisp.trailClock = (wisp.trailClock ?? 0) + dt;
+    if (wisp.trailClock >= .12) {
+      wisp.trailClock = 0;
+      (wisp.trail ??= []).unshift({ x: wisp.x, y: wisp.y });
+      wisp.trail.length = Math.min(wisp.trail.length, 3);
+    }
     wisp.rethink = (wisp.rethink ?? 0) - dt;
     const distance = Math.hypot(player.x - wisp.x, player.y - wisp.y);
-    const scared = run.flareTime > 0 && distance < 8;
+    const flare = run.flarePosition ?? player;
+    const scared = run.flareTime > 0 && Math.hypot(flare.x - wisp.x, flare.y - wisp.y) < 4;
     const hunting = !scared && distance < (run.oil < 20 ? 7 : 5.5) && lineOfSight(maze, wisp, player);
     wisp.mode = scared ? 'flee' : hunting ? 'chase' : 'patrol';
     if (scared && !wisp.wasScared) { run.dodged++; wisp.wasScared = true; }
@@ -34,20 +41,24 @@ export function updateWisps(run, dt, emit) {
     if (next) {
       const dx = next.x + .5 - wisp.x, dy = next.y + .5 - wisp.y;
       const length = Math.hypot(dx, dy);
-      const speed = (scared ? 2.5 : hunting ? 2.15 : 1.1) * (run.oil < 20 ? 1.25 : 1);
+      const speed = (scared ? 2.5 : hunting ? 2.15 : 1.1) * (run.oil < 20 ? 1.25 : 1) * (run.config.wispSpeed ?? 1);
       if (length < .08) wisp.path.shift();
       else {
         const step = Math.min(length, speed * dt);
-        wisp.x += dx / length * step; wisp.y += dy / length * step;
+        const nextX = wisp.x + dx / length * step, nextY = wisp.y + dy / length * step;
+        wisp.vx = dx / length * speed; wisp.vy = dy / length * speed;
+        if (canStand(maze, nextX, nextY, .15)) { wisp.x = nextX; wisp.y = nextY; }
+        else wisp.path = [];
       }
     }
-    if (distance < .48 && player.invulnerable <= 0 && !scared) {
-      run.time += 5; run.oil = Math.max(0, run.oil - 18);
+    if (distance < .48 && player.invulnerable <= 0 && !scared && lineOfSight(maze, wisp, player)) {
+      run.time += 10; run.timeStolen = (run.timeStolen ?? 0) + 10; run.hitCount++;
+      run.oil = Math.max(0, run.oil - 18);
       player.invulnerable = 2.5; run.shake = .22;
       const dx = (player.x - wisp.x) / Math.max(.01, distance), dy = (player.y - wisp.y) / Math.max(.01, distance);
       const nx = player.x + dx * .6, ny = player.y + dy * .6;
-      if (canStand(maze, nx, ny)) { player.x = nx; player.y = ny; }
-      emit('hit', player.x, player.y, '+5s · OIL STOLEN');
+      if (canStand(maze, nx, ny) && lineOfSight(maze, player, { x: nx, y: ny })) { player.x = nx; player.y = ny; }
+      emit('hit', player.x, player.y, '-10s');
     }
   }
 }

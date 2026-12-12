@@ -1,5 +1,6 @@
 // Boot, route intents, advance the campaign, and compose the two canvas views.
-import { WIDTH, HEIGHT, VIEW_W, TILE } from './config.js';
+import { WIDTH, HEIGHT } from './config.js';
+import { getMazeTransform, screenToCell, insideMaze } from './view.js';
 import { createRun, loadProgress, recordBest, finishDepth, createCampaignTotals, addDepthResult, objective } from './state.js';
 import { createInput, clearFrameInput } from './input.js';
 import { updatePlayer, revealAroundPlayer } from './player.js';
@@ -61,7 +62,7 @@ function activate(id, depth) {
   if (id === 'close-help') app.screen = app.helpFrom;
 }
 function pointerTile(pointer) {
-  return { x: Math.floor((pointer.x + app.run.camera.x) / TILE), y: Math.floor((pointer.y + app.run.camera.y) / TILE) };
+  return screenToCell(getMazeTransform(app.run), pointer);
 }
 function routeIntents() {
   const pressed = input.pressed;
@@ -85,12 +86,12 @@ function routeIntents() {
   if (input.click) {
     const hit = app.buttons.find(button => input.click.x >= button.x && input.click.x <= button.x + button.w && input.click.y >= button.y && input.click.y <= button.y + button.h);
     if (hit) activate(hit.id, hit.depth);
-    else if (app.screen === 'play' && input.click.x < VIEW_W) {
+    else if (app.screen === 'play' && insideMaze(getMazeTransform(app.run), input.click)) {
       app.run.autoPath = bfsPath(app.run.maze, app.run.player, pointerTile(input.click), { keys: app.run.keys })?.slice(1) ?? [];
     }
   }
-  if (app.screen === 'play' && input.mouse.x >= 0 && input.mouse.x < VIEW_W) {
-    const tile = pointerTile(input.mouse), hover = `${tile.x},${tile.y},${Math.floor(app.run.player.x)},${Math.floor(app.run.player.y)}`;
+  if (app.screen === 'play' && insideMaze(getMazeTransform(app.run), input.mouse)) {
+    const tile = pointerTile(input.mouse), hover = `${tile.x},${tile.y},${Math.floor(app.run.player.x)},${Math.floor(app.run.player.y)},${app.run.keysFound},${app.run.maze.gates.filter(gate => gate.open).length}`;
     if (hover !== lastHover) {
       app.run.previewPath = bfsPath(app.run.maze, app.run.player, tile, { keys: app.run.keys }) ?? [];
       lastHover = hover;
@@ -98,6 +99,7 @@ function routeIntents() {
     canvas.style.cursor = app.run.previewPath?.length ? 'pointer' : 'default';
   } else {
     app.run.previewPath = [];
+    lastHover = '';
     canvas.style.cursor = app.buttons.some(button => input.mouse.x >= button.x && input.mouse.x <= button.x + button.w && input.mouse.y >= button.y && input.mouse.y <= button.y + button.h) ? 'pointer' : 'default';
   }
 }
@@ -111,23 +113,21 @@ function update(dt) {
     updateWisps(run, dt, emit);
     updateParticles(run, dt);
     run.shake = Math.max(0, run.shake - dt);
-    const targetX = Math.max(0, Math.min(run.maze.width * TILE - VIEW_W, run.player.x * TILE - VIEW_W * .47));
-    const targetY = Math.max(0, Math.min(run.maze.height * TILE - HEIGHT, run.player.y * TILE - HEIGHT * .52));
-    const ease = 1 - Math.exp(-dt * 8);
-    run.camera.x += (targetX - run.camera.x) * ease; run.camera.y += (targetY - run.camera.y) * ease;
     audio.update(run.time, Math.hypot(run.player.x - run.maze.exit.x - .5, run.player.y - run.maze.exit.y - .5));
     if (finished) completeDepth();
   } else if (app.screen === 'victory' || app.screen === 'summary') updateParticles(run, dt);
   clearFrameInput(input);
 }
 function render() {
-  ctx.fillStyle = '#0b1626'; ctx.fillRect(0, 0, WIDTH, HEIGHT);
+  ctx.fillStyle = '#0B1210'; ctx.fillRect(0, 0, WIDTH, HEIGHT);
   ctx.save();
   if (app.run.shake > 0) ctx.translate(Math.sin(phase * 113) * app.run.shake * 13, Math.cos(phase * 97) * app.run.shake * 9);
-  renderWorld(ctx, app.run, phase, { victory: app.screen === 'victory' }); ctx.restore();
-  renderHUD(ctx, app.run, phase);
+  if (app.screen !== 'menu') renderWorld(ctx, app.run, phase, app.screen === 'victory'
+    ? { victory: true, area: { x: 40, y: 68, w: 672, h: 600 }, panel: { x: 24, y: 24, w: 704, h: 672 } } : {});
+  ctx.restore();
+  if (app.screen !== 'menu' && app.screen !== 'victory') renderHUD(ctx, app.run, phase);
   app.buttons = renderScreen(ctx, app, phase) || [];
-  if (app.transition > 0) { ctx.fillStyle = `rgba(7,17,27,${app.transition * .7})`; ctx.fillRect(0, 0, WIDTH, HEIGHT); }
+  if (app.transition > 0) { ctx.fillStyle = `rgba(11,18,16,${app.transition * .7})`; ctx.fillRect(0, 0, WIDTH, HEIGHT); }
 }
 function frame(timestamp) {
   const dt = Math.min(.035, Math.max(0, (timestamp - previous) / 1000)); previous = timestamp;
@@ -143,9 +143,9 @@ window.__lanternfall = {
   snapshot() {
     const run = app.run;
     return { screen: app.screen, depth: run.depthIndex, player: { x: run.player.x, y: run.player.y }, time: run.time, steps: run.steps, oil: run.oil,
-      flares: run.flares, flareTime: run.flareTime, chalk: run.chalk, marks: run.marks.length, keys: run.keysFound, shards: run.shards, score: run.score,
+      flares: run.flares, flareTime: run.flareTime, chalk: run.chalk, marks: run.marks.length, keys: run.keysFound, shards: run.shards, score: run.score, stamina: run.player.stamina,
       objective: objective(run), muted: app.muted, explored: run.explored.reduce((sum, value) => sum + value, 0), autoPath: run.autoPath.length,
-      camera: { ...run.camera }, maze: { width: run.maze.width, height: run.maze.height, grid: Array.from(run.maze.grid), gates: run.maze.gates.map(g => ({ ...g })),
+      showThread: run.showThread, previewPath: run.previewPath?.length ?? 0, transform: getMazeTransform(run), camera: { ...run.camera }, maze: { width: run.maze.width, height: run.maze.height, grid: Array.from(run.maze.grid), walls: Array.from(run.maze.walls), gates: run.maze.gates.map(g => ({ ...g })),
         items: run.maze.items.map(item => ({ ...item })), entrance: { ...run.maze.entrance }, exit: { ...run.maze.exit } } };
   },
 };

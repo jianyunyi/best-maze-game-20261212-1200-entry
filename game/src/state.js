@@ -1,5 +1,5 @@
 // Run creation, objective text, medals, and safely persisted campaign records.
-import { DEPTHS, TILE, VIEW_W, HEIGHT } from './config.js';
+import { DEPTHS } from './config.js';
 import { generateMaze } from './maze-gen.js';
 
 export function createRun(depthIndex = 0, seed = 1200) {
@@ -11,7 +11,7 @@ export function createRun(depthIndex = 0, seed = 1200) {
     explored: new Uint8Array(maze.width * maze.height), visible: new Uint8Array(maze.width * maze.height),
     time: 0, steps: 0, score: 0, shards: 0, shardTotal: config.shards,
     keys: new Set(), keysFound: 0, dodged: 0, particles: [], texts: [], autoPath: [], distanceWalked: 0,
-    camera: { x: Math.max(0, Math.min(maze.width * TILE - VIEW_W, player.x * TILE - VIEW_W / 2)), y: Math.max(0, Math.min(maze.height * TILE - HEIGHT, player.y * TILE - HEIGHT / 2)) },
+    camera: { x: 0, y: 0 }, flarePosition: null, timeStolen: 0,
     shake: 0, completed: false, flash: 0, flareUsed: 0, hitCount: 0,
   };
 }
@@ -22,9 +22,10 @@ export function objective(run) {
   return `Find the ${['first', 'second', 'third'][count]} key`;
 }
 export function formatTime(seconds, tenths = false) {
-  const safe = Math.max(0, seconds);
+  const ticks = Math.floor(Math.max(0, seconds) * 10 + 1e-7);
+  const safe = tenths ? ticks / 10 : Math.max(0, seconds);
   const text = `${String(Math.floor(safe / 60)).padStart(2, '0')}:${String(Math.floor(safe % 60)).padStart(2, '0')}`;
-  return tenths ? `${text}.${Math.floor((safe % 1) * 10)}` : text;
+  return tenths ? `${text}.${ticks % 10}` : text;
 }
 export function calculateStars(run) {
   let stars = 1;
@@ -35,11 +36,11 @@ export function calculateStars(run) {
 export function finishDepth(run) {
   const stars = calculateStars(run);
   const timeBonus = Math.max(0, Math.round((run.config.par * 1.5 - run.time) * 8));
-  return { depthIndex: run.depthIndex, name: run.config.name, time: run.time, par: run.config.par, steps: run.steps, shards: run.shards, shardTotal: run.shardTotal, dodged: run.dodged, stars, score: run.score + timeBonus + stars * 300, timeBonus };
+  return { depthIndex: run.depthIndex, name: run.config.name, time: run.time, par: run.config.par, steps: run.steps, shards: run.shards, shardTotal: run.shardTotal, dodged: run.dodged, timeStolen: run.timeStolen ?? 0, stars, score: run.score + timeBonus + stars * 300, timeBonus };
 }
-export function createCampaignTotals() { return { time: 0, steps: 0, shards: 0, shardTotal: 0, stars: 0, score: 0, dodged: 0, depths: [] }; }
+export function createCampaignTotals() { return { time: 0, steps: 0, shards: 0, shardTotal: 0, stars: 0, score: 0, dodged: 0, timeStolen: 0, depths: [] }; }
 export function addDepthResult(totals, result) {
-  for (const field of ['time', 'steps', 'shards', 'shardTotal', 'stars', 'score', 'dodged']) totals[field] += result[field];
+  for (const field of ['time', 'steps', 'shards', 'shardTotal', 'stars', 'score', 'dodged', 'timeStolen']) totals[field] = (totals[field] ?? 0) + (result[field] ?? 0);
   totals.depths.push(result);
   return totals;
 }
